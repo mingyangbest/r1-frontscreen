@@ -95,9 +95,6 @@ type Inputs struct {
 	CPUTemp     float64 // 0 = 读不到，温度规则跳过
 	MaxDiskTemp float64
 
-	MaxVolumePct  float64 // 所有卷里最高的使用率
-	MaxVolumeName string  // 对应卷的展示名
-
 	// SMARTBad 明确 FAILED 的盘（BaseDevice）。UNKNOWN（不支持/命令失败）
 	// 不进这个列表 —— 没有明确结论不下结论，报了就是误报
 	SMARTBad    []string // 异常盘列表（BaseDevice）
@@ -124,7 +121,6 @@ type Notifier interface {
 type Config struct {
 	Enabled            bool // false = 引擎不评估，活跃告警全部恢复
 	TempWarn, TempCrit int
-	DiskWarn           int
 	BarkOn             bool
 	Debounce           int           // 连续越界/回落轮次数（≥1），触发与恢复共用
 	Silence            time.Duration // 触发推送的最小间隔；恢复推送不看此窗，但要求触发推送真的发出去过
@@ -258,14 +254,6 @@ func (e *Engine) Evaluate(in Inputs) {
 		live["temp"] = fmt.Sprintf("已恢复：当前温度 %d°C（低于阈值 %d）", int(t), cfg.TempWarn)
 	}
 
-	if in.MaxVolumePct >= float64(cfg.DiskWarn) && in.MaxVolumeName != "" {
-		cands = append(cands, cand{"disk", SevWarn,
-			fmt.Sprintf("容量 %d%% · %s", int(in.MaxVolumePct), in.MaxVolumeName)})
-	}
-	if in.MaxVolumeName != "" {
-		live["disk"] = fmt.Sprintf("已恢复：当前容量 %d%% · %s", int(in.MaxVolumePct), in.MaxVolumeName)
-	}
-
 	if len(in.SMARTBad) > 0 {
 		txt := "磁盘异常"
 		if in.SMARTDetail != "" {
@@ -315,15 +303,12 @@ func (e *Engine) Evaluate(in Inputs) {
 	for _, c := range cands {
 		seen[c.key] = true
 	}
-	// 数据源失联 ≠ 恢复正常（2026-11-18）：温度读不到 / 卷列表为空时，
-	// 本轮既不算越界也不算回落，活跃告警保持原状等下一轮。
+	// 数据源失联 ≠ 恢复正常（2026-11-18）：温度读不到时，本轮既不算越界
+	// 也不算回落，活跃告警保持原状等下一轮。
 	// （"没有明确结论不下结论"对恢复方向同样适用）
 	unknown := map[string]bool{}
 	if !seen["temp"] && in.CPUTemp <= 0 {
 		unknown["temp"] = true
-	}
-	if !seen["disk"] && in.MaxVolumeName == "" {
-		unknown["disk"] = true
 	}
 
 	var changed bool

@@ -56,7 +56,6 @@ alerts:
   enabled: true
   temp_warn: 70      # 温度预警 °C
   temp_crit: 80      # 温度故障 °C（必须大于 temp_warn）
-  disk_warn: 90      # 磁盘容量预警 %
   # Bark 完整前缀（含 key），必须 https://；留空 = 不推送。
   # 面板可改，接口永不回显；面板「发送测试」可实测一条。
   bark_url: ""

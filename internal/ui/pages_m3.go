@@ -193,7 +193,8 @@ func (p *EnvPage) Draw(c *Canvas, d *DrawCtx) {
 
 		// 异常横幅（P2 定稿）：0..36 通栏，**常态不画** —— 无横幅本身就是
 		// "一切正常"的信号。时钟 y≈80 起，出现/消失不移动任何现有元素。
-		if d.Banner != nil && len(d.Banner.Alerts) > 0 {
+		// 触摸后 5 秒自动隐藏（BannerHidden），告警本身仍活跃，不在这里清状态。
+		if d.Banner != nil && len(d.Banner.Alerts) > 0 && !d.BannerHidden {
 			drawAlertBanner(c, fs, d.Banner)
 		}
 

@@ -154,13 +154,6 @@
                     <button class="btn ghost sm" @click="saveAlerts()">应用</button>
                   </div>
                 </div>
-                <div class="field">
-                  <label>磁盘容量预警（%）</label>
-                  <div class="inline">
-                    <input class="num xs" type="number" v-model.number="alertForm.disk_warn" />
-                    <button class="btn ghost sm" @click="saveAlerts()">应用</button>
-                  </div>
-                </div>
               </div>
 
               <div class="row top mt">
@@ -643,7 +636,7 @@ const pageLabels = { env: '环境', detail: '详情', system: '系统' }
 /* ── 告警 ── */
 const alerts = reactive({ active: [], events: [], bark_set: false, debounce: 3, silence_min: 30 })
 const eventsOpen = ref(false) // 记录默认只显示最近 5 条（测试与真实告警会攒很多条）
-const alertForm = reactive({ temp_warn: 70, temp_crit: 80, disk_warn: 90, bark_url: '' })
+const alertForm = reactive({ temp_warn: 70, temp_crit: 80, bark_url: '' })
 const loadAlerts = () => api('/api/alerts').then((d) => {
   alerts.active = d.active || []
   alerts.events = d.events || []
@@ -652,12 +645,10 @@ const loadAlerts = () => api('/api/alerts').then((d) => {
   alerts.silence_min = d.silence_min
   alertForm.temp_warn = d.temp_warn
   alertForm.temp_crit = d.temp_crit
-  alertForm.disk_warn = d.disk_warn
 }).catch(() => {})
 const saveAlerts = (barkURL) => {
   const payload = {
     temp_warn: +alertForm.temp_warn, temp_crit: +alertForm.temp_crit,
-    disk_warn: +alertForm.disk_warn,
     debounce: alerts.debounce, silence_min: alerts.silence_min,
     bark_url: barkURL === undefined ? null : barkURL,
   }

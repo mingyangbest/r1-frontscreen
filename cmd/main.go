@@ -104,6 +104,10 @@ const (
 	fpsEnter = 30
 	fpsEase  = 12
 	fpsIdle  = 8
+
+	// bannerHold 触摸屏幕后横幅继续显示多久。
+	// 到期只隐藏横幅，告警本身仍活跃；告警内容一变会重新显示。
+	bannerHold = 5 * time.Second
 )
 
 // 命令行只做两件事：查版本、看用法；不带参数时才进入常驻显示循环。
@@ -297,7 +301,7 @@ func main() {
 		a := store.Get().Alerts
 		return alerts.Config{
 			Enabled:  a.Enabled,
-			TempWarn: a.TempWarn, TempCrit: a.TempCrit, DiskWarn: a.DiskWarn,
+			TempWarn: a.TempWarn, TempCrit: a.TempCrit,
 			BarkOn:   a.Enabled && a.BarkURL != "",
 			Debounce: a.Debounce,
 			Silence:  time.Duration(a.SilenceMin) * time.Minute,
@@ -309,20 +313,12 @@ func main() {
 	netProbe := newNetProbe()
 	go alertEng.Run(10*time.Second, func() alerts.Inputs {
 		snap := mon.Snapshot()
-		maxPct, maxName := 0.0, ""
-		for _, v := range mon.Disk.GetVolumes() {
-			if v.UsedPercent > maxPct {
-				maxPct, maxName = v.UsedPercent, v.VolName
-			}
-		}
 		cpuRPM, hddRPM := fanCtrl.GetFanSpeeds()
 		smartBad, smartDetail := monitor.SMARTBad(mon.Disk.BaseDevices())
 		return alerts.Inputs{
 			Now:            time.Now(),
 			CPUTemp:        snap.CPUTemp,
 			MaxDiskTemp:    mon.Disk.MaxDiskTemp(),
-			MaxVolumePct:   maxPct,
-			MaxVolumeName:  maxName,
 			SMARTBad:       smartBad,
 			SMARTDetail:    smartDetail,
 			DockerAbnormal: snap.Docker.ContainersAbnormal,
@@ -493,6 +489,11 @@ func main() {
 						screenCtl.Wake()
 						woke = true
 						swallowUntil = frameStart.Add(2 * time.Second)
+					} else {
+						// 亮屏时的触摸：横幅 5 秒后自动隐藏。
+						// 唤醒那一下不计时 —— 屏幕刚亮，用户还没看见横幅。
+						// 连续触摸只是把截止时刻往后推，不会叠加计时器。
+						renderer.HoldBanner(bannerHold)
 					}
 				}
 			}
@@ -518,6 +519,9 @@ func main() {
 		if !useSDLTouch && touchHandler != nil {
 			if g := touchHandler.ReadI2CTouch(); g != ui.GestureNone {
 				lastTouchTime = time.Now()
+				if !screenCtl.IsOff() {
+					renderer.HoldBanner(bannerHold)
+				}
 				screenCtl.Wake()
 				switch g {
 				case ui.GestureSwipeLeft:
@@ -530,6 +534,9 @@ func main() {
 			}
 			if tap := touchHandler.ReadTap(); tap != nil {
 				lastTouchTime = time.Now()
+				if !screenCtl.IsOff() {
+					renderer.HoldBanner(bannerHold)
+				}
 				dispatchTap(int(tap.X), int(tap.Y))
 			}
 		}

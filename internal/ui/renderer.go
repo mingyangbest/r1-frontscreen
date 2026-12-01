@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -81,6 +82,15 @@ type Renderer struct {
 	enterAt      time.Time // 编排起点；zero 表示未在进行
 	enterRects   []Rect
 	enterSnaps   []*Sprite
+
+	// ---- 横幅自动隐藏 ----
+	//
+	// bannerMu 保护下面两个字段：SetBanner 在告警引擎协程写，触摸在主循环
+	// 协程写，Render / PreviewPNG 在各自协程读 —— 不加锁会被 -race 抓。
+	// 注意锁只包状态，不包绘制：画横幅耗时较长，没必要挡住告警协程。
+	bannerMu        sync.Mutex
+	bannerSt        bannerState
+	bannerHiddenNow bool // 上一帧的隐藏态；翻转时强制全屏（横幅区不在 DataRects 里）
 
 	// screenOff 熄屏状态。
 	//
@@ -326,12 +336,71 @@ func (r *Renderer) applyPages(names []string) {
 // ApplyPages 启动时同步应用页面配置（渲染循环尚未启动，直接改即可）
 func (r *Renderer) ApplyPages(names []string) { r.applyPages(names) }
 
+// bannerSignature 活跃告警集合的指纹。key / 级别 / 文案任一变化都算
+// "来了一条新预警"，用来清掉触摸后的隐藏倒计时。
+func bannerSignature(v *alerts.View) string {
+	if v == nil || len(v.Alerts) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, a := range v.Alerts {
+		b.WriteString(a.Key)
+		b.WriteByte('/')
+		b.WriteString(string(a.Sev))
+		b.WriteByte('/')
+		b.WriteString(a.Text)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
 // SetBanner 推送异常横幅视图（告警引擎协程调，任意时刻可调）。
 // 横幅在 0..36，出现/消失改变该区域内容，而 DataRects 不覆盖这里
 // —— 必须整页重画一次，否则旧横幅会残留在屏上。
 func (r *Renderer) SetBanner(v *alerts.View) {
+	sig := bannerSignature(v)
+	r.bannerMu.Lock()
+	// 告警内容变了 → 清掉隐藏倒计时，新预警重新显示；
+	// 内容没变（同一批告警每 10 秒回报一次）则保持隐藏，避免又冒出来。
+	r.bannerSt.observe(sig)
 	r.Ctx.Banner = v
+	r.bannerMu.Unlock()
 	r.needFull = true
+}
+
+// HoldBanner 触摸屏幕后调用：从现在起 hold 时间内继续显示横幅，到期隐藏。
+// 没有活跃告警时什么都不做，避免留下一个无意义的截止时刻。
+func (r *Renderer) HoldBanner(hold time.Duration) {
+	r.bannerMu.Lock()
+	has := r.Ctx.Banner != nil && len(r.Ctx.Banner.Alerts) > 0
+	if has {
+		r.bannerSt.hold(time.Now(), hold)
+	}
+	r.bannerMu.Unlock()
+	if has {
+		r.needFull = true
+	}
+}
+
+// bannerHidden 本帧是否隐藏横幅。没有活跃告警时恒为 false。
+func (r *Renderer) bannerHidden(now time.Time) bool {
+	r.bannerMu.Lock()
+	defer r.bannerMu.Unlock()
+	if r.Ctx.Banner == nil || len(r.Ctx.Banner.Alerts) == 0 {
+		return false
+	}
+	return r.bannerSt.hidden(now)
+}
+
+// bannerForPreview 预览用的横幅视图与隐藏态（一次加锁取全，避免嵌套加锁）。
+func (r *Renderer) bannerForPreview(now time.Time) (*alerts.View, bool) {
+	r.bannerMu.Lock()
+	defer r.bannerMu.Unlock()
+	v := r.Ctx.Banner
+	if v == nil || len(v.Alerts) == 0 {
+		return v, false
+	}
+	return v, r.bannerSt.hidden(now)
 }
 
 // PreviewPNG 面板的"实时预览"：按页名离屏重绘一帧，返回 PNG 字节。
@@ -366,7 +435,9 @@ func (r *Renderer) PreviewPNG(name string) ([]byte, error) {
 	d.Theme = r.theme
 	d.Clock24h = r.Ctx.Clock24h
 	d.WeatherOn = r.Ctx.WeatherOn
-	d.Banner = r.Ctx.Banner // 异常横幅也在预览里 —— 少了它预览就和屏上不一样
+	// 异常横幅也在预览里 —— 少了它预览就和屏上不一样。
+	// 隐藏态一并取：面板看到的应该就是屏上此刻的样子。
+	d.Banner, d.BannerHidden = r.bannerForPreview(time.Now())
 	d.Mon = r.Ctx.Mon
 	d.Fan = r.Ctx.Fan
 	d.Screen = r.Ctx.Screen
@@ -627,6 +698,16 @@ func (r *Renderer) Render(d *DrawCtx) {
 	if p := r.pendingPages.Swap(nil); p != nil {
 		r.applyPages(*p)
 	}
+
+	// 横幅自动隐藏：每帧判一次倒计时是否到期。隐藏态翻转时必须强制全屏
+	// —— 横幅区 0..36 不在任何 DataRects 里，局部重绘擦不掉它。
+	// 到期后 planFrame 会照常走跳帧分支（没有别的变化），所以这一帧的
+	// needFull 只花一次，之后就定格在"没有横幅"的画面上。
+	if hidden := r.bannerHidden(time.Now()); hidden != r.bannerHiddenNow {
+		r.bannerHiddenNow = hidden
+		r.needFull = true
+	}
+	d.BannerHidden = r.bannerHiddenNow
 
 	c := r.Canvas
 	tDraw := time.Now()

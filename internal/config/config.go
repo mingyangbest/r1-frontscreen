@@ -113,7 +113,6 @@ type AlertsConfig struct {
 	Enabled    bool   `yaml:"enabled" json:"enabled"`
 	TempWarn   int    `yaml:"temp_warn" json:"temp_warn"`     // 预警 °C
 	TempCrit   int    `yaml:"temp_crit" json:"temp_crit"`     // 故障 °C
-	DiskWarn   int    `yaml:"disk_warn" json:"disk_warn"`     // 容量预警 %
 	BarkURL    string `yaml:"bark_url" json:"-"`              // 永不回显
 	Debounce   int    `yaml:"debounce" json:"debounce"`       // 连续越界次数
 	SilenceMin int    `yaml:"silence_min" json:"silence_min"` // 同 key 静默（分钟）
@@ -221,7 +220,6 @@ func (a *AlertsConfig) Normalize() {
 	}
 	a.TempWarn = clamp(a.TempWarn, 40, 95, 70)
 	a.TempCrit = clamp(a.TempCrit, 50, 110, 80)
-	a.DiskWarn = clamp(a.DiskWarn, 50, 99, 90)
 	a.Debounce = clamp(a.Debounce, 1, 10, 3)
 	a.SilenceMin = clamp(a.SilenceMin, 5, 1440, 30)
 	if a.TempCrit <= a.TempWarn {
@@ -530,7 +528,7 @@ func DefaultConfig() *Config {
 		Display: DisplayConfig{Theme: "ink", Clock24: true, Weather: true, SampleSec: 2,
 			PageOrder: []string{"env", "detail", "system"},
 			PagesOn:   []string{"env", "detail", "system"}},
-		Alerts: AlertsConfig{Enabled: true, TempWarn: 70, TempCrit: 80, DiskWarn: 90,
+		Alerts: AlertsConfig{Enabled: true, TempWarn: 70, TempCrit: 80,
 			Debounce: 3, SilenceMin: 30},
 		Hardware: HardwareConfig{
 			BrightnessPath: "/sys/devices/pci0000:00/0000:00:02.0/drm/card0/card0-DSI-1/intel_backlight/brightness",

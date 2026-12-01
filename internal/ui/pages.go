@@ -35,6 +35,10 @@ type DrawCtx struct {
 	// 指针由告警引擎协程经 renderer.SetBanner 写入 —— 与 ApplyDisplay
 	// 同一套约定：渲染协程读，最多一帧半新半旧。
 	Banner *alerts.View
+	// BannerHidden 本帧不画横幅：用户触摸屏幕后开始 5 秒倒计时，到期置真。
+	// 由 Renderer 每帧算好写进来，页面只读 —— 隐藏的是"这条已看过的提示"，
+	// 告警本身仍然活跃，内容一变（新告警 / 级别 / 文案）就会重新露出来。
+	BannerHidden bool
 
 	// Clock24h 24 小时制（true 显示 15:04，false 显示 3:04）
 	Clock24h bool

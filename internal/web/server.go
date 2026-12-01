@@ -531,7 +531,6 @@ func (s *Server) handleAlertsGet(c *gin.Context) {
 		"enabled":     cfg.Enabled,
 		"temp_warn":   cfg.TempWarn,
 		"temp_crit":   cfg.TempCrit,
-		"disk_warn":   cfg.DiskWarn,
 		"debounce":    cfg.Debounce,
 		"silence_min": cfg.SilenceMin,
 		"bark_set":    cfg.BarkURL != "",
@@ -544,7 +543,6 @@ func (s *Server) handleAlertsConfig(c *gin.Context) {
 	var req struct {
 		TempWarn   int     `json:"temp_warn"`
 		TempCrit   int     `json:"temp_crit"`
-		DiskWarn   int     `json:"disk_warn"`
 		Debounce   int     `json:"debounce"`
 		SilenceMin int     `json:"silence_min"`
 		BarkURL    *string `json:"bark_url"`
@@ -555,7 +553,7 @@ func (s *Server) handleAlertsConfig(c *gin.Context) {
 	}
 	err := s.config.Update(func(cfg *config.Config) {
 		a := &cfg.Alerts
-		a.TempWarn, a.TempCrit, a.DiskWarn = req.TempWarn, req.TempCrit, req.DiskWarn
+		a.TempWarn, a.TempCrit = req.TempWarn, req.TempCrit
 		a.Debounce, a.SilenceMin = req.Debounce, req.SilenceMin
 		if req.BarkURL != nil {
 			a.BarkURL = *req.BarkURL
