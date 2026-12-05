@@ -66,6 +66,9 @@ alerts:
 
 # 硬件路径
 hardware:
-  brightness_path: /sys/devices/pci0000:00/0000:00:02.0/drm/card0/card0-DSI-1/intel_backlight/brightness
+  # 留空 = 启动时自动探测 /sys/class/backlight/*（推荐）。
+  # 写死绝对路径在换机器后容易失效：card0 / card1 会随内核枚举顺序变，
+  # 失效的表现是亮度显示 0% 且怎么调都不动，且不报错。
+  brightness_path: ""
   hwmon_path: /sys/class/hwmon/hwmon3
   framebuffer: /dev/fb0

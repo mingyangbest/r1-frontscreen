@@ -176,15 +176,28 @@ func main() {
 	rgbCtrl := hardware.NewRGBController()
 	rgbCtrl.SetMode(cfg.RGB.Mode, cfg.RGB.Color)
 
-	// 背光路径：配置优先，为空则现场探测。配置里存的是完整绝对路径，
-	// 换机迁移或配置被清空时它可能失效；/sys/class/backlight/* 是稳定软链，
-	// 拿它兜底比让亮度静默失灵强。max_brightness 也一并读，不再写死 96000。
+	// 背光路径：配置优先，为空则现场探测。
+	//
+	// 配置里存的是完整 PCI 绝对路径（.../card0/card0-DSI-1/...），而实际机器
+	// 可能是 card1 —— 路径失效时读写都会失败，表现是「亮度显示 0%、怎么调
+	// 都没反应」，且没有任何报错（2026-12-05 应用中心差评的根因）。
+	// 所以这里不只判空：真读一次，失败就换 /sys/class/backlight 的稳定软链。
 	brightnessPath := cfg.Hardware.BrightnessPath
 	if brightnessPath == "" {
 		brightnessPath = hardware.DiscoverBrightnessPath()
 	}
 	brightness := hardware.NewBrightnessController(
 		brightnessPath, 0, hardware.ReadMaxBrightness(brightnessPath, 96000))
+	if _, err := brightness.Get(); err != nil {
+		if alt := hardware.DiscoverBrightnessPath(); alt != "" && alt != brightnessPath {
+			logx.Printf("【背光】配置路径不可读（%v），改用 %s", err, alt)
+			brightnessPath = alt
+			brightness = hardware.NewBrightnessController(
+				alt, 0, hardware.ReadMaxBrightness(alt, 96000))
+		} else {
+			logx.Printf("【背光】配置路径不可读（%v），亮度调节将不可用", err)
+		}
+	}
 
 	// ---------------- 屏幕状态机 ----------------
 	//
@@ -240,7 +253,11 @@ func main() {
 	}
 	defer renderer.Cleanup()
 	rendererPtr.Store(renderer)
-	renderer.Ctx.WebToken = store.Get().Web.Token
+	// 免登录时不要把旧令牌交给渲染器：系统页要显示「面板免登录」，
+	// 而不是一个点了也没内容的「点按显示」入口。
+	if wc := store.Get().Web; wc.Auth {
+		renderer.Ctx.WebToken = wc.Token
+	}
 
 	// 显示设置：主题必须在首帧之前定下来，否则用户会先看到 ink 闪一下
 	// 再跳到他选的主题（rebuildBackground + needFull 也白做一次）。

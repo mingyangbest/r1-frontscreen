@@ -8,13 +8,27 @@ VAR="${TRIM_PKGVAR:?}"
 mkdir -p "$ETC" "$VAR"
 
 # 1) 探测背光节点与 hwmon
+#
+# 只写 /sys/class/backlight 下的稳定软链，不写 PCI 绝对路径：card0 / card1
+# 会随内核枚举顺序变化，写死绝对路径换台机器就失效。2026-12-05 的实例是
+# 配置里 card0、实机 card1，后果是亮度显示 0% 且怎么调都不动。
+# 多个 backlight 时优先挑当前亮度 > 0 的那个，0 的通常是无效输出。
 brightness=""
 for d in /sys/class/backlight/*/; do
-  if [ -w "${d}brightness" ]; then
+  [ -e "${d}brightness" ] || continue
+  cur=$(cat "${d}brightness" 2>/dev/null || echo 0)
+  if [ "${cur:-0}" -gt 0 ] 2>/dev/null; then
     brightness="/sys/class/backlight/$(basename "$d")/brightness"
     break
   fi
 done
+if [ -z "$brightness" ]; then
+  for d in /sys/class/backlight/*/; do
+    [ -e "${d}brightness" ] || continue
+    brightness="/sys/class/backlight/$(basename "$d")/brightness"
+    break
+  done
+fi
 
 hwmon=""
 for d in /sys/class/hwmon/hwmon*/; do
