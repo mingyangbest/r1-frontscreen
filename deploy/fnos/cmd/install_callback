@@ -101,15 +101,19 @@ fi
 
 # 6) 非 root 运行所需的权限
 #
-# 应用以 package 用户（r1-frontscreen）运行，但需要 root 才拿得到的资源有四个：
+# 应用以 package 用户（r1-frontscreen）运行，但需要 root 才拿得到的资源有五个：
 #   /dev/dri/card1            root:video 660  → 加 video 组
 #   /var/run/docker.sock      root:docker 660 → 加 docker 组
+#   /dev/input/event*         root:input 660  → 加 input 组（SDL 读触摸必需）
 #   /sys/class/backlight/*    root:root 644   → udev 给 video 组写权限
 #   /sys/class/hwmon/*/pwm*   root:root 644   → 同上
-# 安装脚本以 root 执行，正好在这里一次性补齐。
+#
+# input 组是 2026-12-05 补的：少了它，SDL 打不开触摸设备，表现是屏幕上
+# 完全不能滑动、点按钮也没反应（日志里一条 [触摸] 都没有）。代价是该组
+# 也能读到键盘等输入设备 —— 家用内网设备，这个取舍可以接受。
 APP_USER="r1-frontscreen"
 if id "$APP_USER" >/dev/null 2>&1; then
-  usermod -aG video,docker "$APP_USER" 2>/dev/null
+  usermod -aG video,docker,input "$APP_USER" 2>/dev/null
 fi
 
 RULES=/etc/udev/rules.d/99-r1-frontscreen.rules
