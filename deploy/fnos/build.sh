@@ -54,7 +54,15 @@ python3 -c "import json;[json.load(open(p)) for p in ['config/privilege','config
   || { echo "JSON 格式不合法"; exit 1; }
 
 echo "==> 打包"
-fnpack build
+# NOSIGN=1 = 本地调试包，跳过开发者签名。
+# fnpack 1.3.3 起强制要求开发者证书；发正式版请先 fnpack cert import，
+# 不要用 NOSIGN 的包上架。
+if [ "${NOSIGN:-0}" = "1" ]; then
+  echo "（NOSIGN=1：生成未签名包，仅供本机安装验证）"
+  fnpack build --nosign
+else
+  fnpack build
+fi
 
 ls -lh ./*.fpk
 echo "完成。本机验证："
