@@ -201,7 +201,10 @@ func (e *Engine) Evaluate(in Inputs) {
 		// 总开关关闭 = 回到"无告警"常态：活跃的全部记恢复
 		e.mu.Lock()
 		for key, a := range e.active {
-			e.record(Event{At: e.now(), Kind: "recover", Key: key, Sev: a.Sev, Text: a.Text})
+			// 恢复文案必须带「已恢复」前缀，不能复用触发文案 —— 否则面板上
+			// 会出现「恢复 · 温度 87°C（阈值 80）」，看着像又报了一次。
+			e.record(Event{At: e.now(), Kind: "recover", Key: key, Sev: a.Sev,
+				Text: "已恢复：" + a.Text})
 		}
 		had := len(e.active)
 		e.active = map[string]Alert{}

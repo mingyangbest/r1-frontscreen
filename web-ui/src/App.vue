@@ -177,7 +177,7 @@
                 <div class="hwrow" v-for="(e, i) in (eventsOpen ? alerts.events : alerts.events.slice(0, 5))" :key="i">
                   <span class="hwkey">{{ fmtTime(e.at) }}</span>
                   <span class="asev mini" :class="e.kind === 'trigger' ? e.sev : 'rec'">{{ e.kind === 'trigger' ? '触发' : '恢复' }}</span>
-                  <span class="hwval">{{ e.text }}</span>
+                  <span class="hwval">{{ eventText(e) }}</span>
                 </div>
               </div>
             </div>
@@ -634,6 +634,16 @@ const display = reactive({
 const pageLabels = { env: '环境', detail: '详情', system: '系统' }
 
 /* ── 告警 ── */
+// 恢复记录统一显示「已恢复：」前缀。
+// 旧版本（≤1.0.1）落盘时直接复用触发文案，历史记录里会留下
+// 「恢复 · 温度 87°C（阈值 80）」这种看着像又报一次的条目。
+// 新数据本身已带前缀，这里只兜底，不会重复加。
+const eventText = (e) => {
+  if (e.kind === 'recover' && !(e.text || '').startsWith('已恢复')) {
+    return '已恢复：' + e.text
+  }
+  return e.text
+}
 const alerts = reactive({ active: [], events: [], bark_set: false, debounce: 3, silence_min: 30 })
 const eventsOpen = ref(false) // 记录默认只显示最近 5 条（测试与真实告警会攒很多条）
 const alertForm = reactive({ temp_warn: 70, temp_crit: 80, bark_url: '' })
