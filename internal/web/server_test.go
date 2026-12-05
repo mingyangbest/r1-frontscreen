@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -68,7 +69,11 @@ func newTestServer(t *testing.T, token string) (*Server, *config.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Update(func(c *config.Config) { c.Web.Token = token }); err != nil {
+	if err := store.Update(func(c *config.Config) {
+		// token 非空视为"显式启用鉴权"，与真实配置里 auth/token 的搭配一致
+		c.Web.Auth = token != ""
+		c.Web.Token = token
+	}); err != nil {
 		t.Fatal(err)
 	}
 	mon := monitor.NewSystemMonitor()
@@ -114,17 +119,81 @@ func TestQueryTokenRejected(t *testing.T) {
 	}
 }
 
-// TestFailClosedWhenTokenEmpty 令牌为空时所有 /api/* 拒绝，
-// 宁可面板不可用也不留开放控制端口。
-func TestFailClosedWhenTokenEmpty(t *testing.T) {
+// TestOpenWhenAuthOff 未启用鉴权时按「免登录」放行。
+// 这是 2026-12-05 洋哥定的默认流程：装好、打开后台、直接看信息，
+// 不再要求用户先去配置文件里找令牌。
+func TestOpenWhenAuthOff(t *testing.T) {
 	s, _ := newTestServer(t, "")
 
 	req := httptest.NewRequest("GET", "/api/status", nil)
-	req.Header.Set("X-Token", "whatever")
+	w := httptest.NewRecorder()
+	s.router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("未启用鉴权时应免登录放行，got %d", w.Code)
+	}
+}
+
+// TestAuthOffIgnoresStaleToken 旧版本会往配置里自动塞 token。
+// 升级后 auth=false，这些残留值必须被忽略 —— 否则老用户仍会被
+// 「请输入令牌」挡住，正是本次要解决的问题。
+func TestAuthOffIgnoresStaleToken(t *testing.T) {
+	s, store := newTestServer(t, "")
+	if err := store.Update(func(c *config.Config) {
+		c.Web.Auth = false
+		c.Web.Token = "LEGACY8X" // 旧版自动生成留下的值
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest("GET", "/api/status", nil)
+	w := httptest.NewRecorder()
+	s.router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("auth=false 时残留令牌应被忽略，got %d", w.Code)
+	}
+}
+
+// TestAuthOnWithoutTokenRejects 开了鉴权却没设令牌 = 配置错误，
+// 必须 fail-closed，不能变成"以为有保护、其实谁都能进"。
+func TestAuthOnWithoutTokenRejects(t *testing.T) {
+	s, store := newTestServer(t, "")
+	if err := store.Update(func(c *config.Config) {
+		c.Web.Auth = true
+		c.Web.Token = ""
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest("GET", "/api/status", nil)
 	w := httptest.NewRecorder()
 	s.router.ServeHTTP(w, req)
 	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("空令牌配置应全拒，got %d", w.Code)
+		t.Fatalf("auth=true 且 token 为空应拒绝，got %d", w.Code)
+	}
+}
+
+// TestIndexTokenBootstrapConditional 令牌引导脚本只该在真的启用令牌时出现：
+// 免登录部署里连这段 JS 都不下发，前端就没有机会弹「首次使用」。
+func TestIndexTokenBootstrapConditional(t *testing.T) {
+	get := func(s *Server) string {
+		req := httptest.NewRequest("GET", "/", nil)
+		w := httptest.NewRecorder()
+		s.router.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("首页应 200，got %d", w.Code)
+		}
+		return w.Body.String()
+	}
+
+	open, _ := newTestServer(t, "")
+	if body := get(open); strings.Contains(body, "r1tb_token") ||
+		strings.Contains(body, "面板已启用令牌保护") {
+		t.Fatal("免登录模式不应注入令牌拦截脚本")
+	}
+
+	locked, _ := newTestServer(t, "GOODTOKEN")
+	if body := get(locked); !strings.Contains(body, "r1tb_token") {
+		t.Fatal("启用令牌时必须注入引导脚本")
 	}
 }
 

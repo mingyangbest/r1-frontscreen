@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"sync"
 
-	"crypto/rand"
 	"fmt"
 	"os"
 	"sync/atomic"
@@ -35,8 +34,6 @@ var (
 	commit  = "dev"
 )
 
-// genWebToken 生成 8 位面板令牌。字符集剔除 0/O/1/I/L 等易混字符，
-// 屏幕小字上抄写不会认错。
 // clockModeText 日志用：把布尔值翻成人话
 func clockModeText(h24 bool) string {
 	if h24 {
@@ -75,18 +72,6 @@ func (p *netProbeState) reachable() bool {
 	}
 	p.ok, p.at = ok, time.Now()
 	return p.ok
-}
-
-func genWebToken() (string, error) {
-	const alphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
-	b := make([]byte, 8)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	for i, v := range b {
-		b[i] = alphabet[int(v)%len(alphabet)]
-	}
-	return string(b), nil
 }
 
 const (
@@ -227,22 +212,24 @@ func main() {
 			}
 		})
 
-	// ---------------- Web 令牌 ----------------
-	if cfg.Web.Token == "" {
-		if tok, gerr := genWebToken(); gerr == nil {
-			cfg.Web.Token = tok
-			if err := store.Update(func(c *config.Config) { c.Web.Token = tok }); err != nil {
-				logx.Printf("保存面板令牌失败: %v", err)
-			}
-			logx.Printf("已生成 Web 面板令牌（显示在屏幕「系统」页底部）")
-		} else {
-			logx.Printf("生成 Web 令牌失败，面板将不可用: %v", gerr)
-		}
-	}
-	if !cfg.Web.Enabled {
+	// ---------------- Web 面板鉴权 ----------------
+	//
+	// 2026-12-05 洋哥定的默认流程：装好即用。
+	// 不再自动生成令牌，也不再要求用户在后台里输令牌 —— 自动生成会让
+	// 每个新装用户都被弹窗挡一次，而令牌又只显示在屏幕上，等于把
+	// 「能不能用」变成一道必答题。
+	//
+	// web.auth=false（默认）= 免登录；改成 true 才启用令牌校验，
+	// 且此时 token 必须非空，否则所有 /api/* 直接拒绝（防止误以为有保护）。
+	switch {
+	case !cfg.Web.Enabled:
 		logx.Printf("Web 面板已在配置中禁用")
-	} else if cfg.Web.Token == "" {
-		logx.Printf("警告: 无令牌，Web 面板不会启动（fail-closed）")
+	case !cfg.Web.Auth:
+		logx.Printf("Web 面板：免登录模式（web.auth=false），局域网内可直接访问")
+	case cfg.Web.Token == "":
+		logx.Printf("Web 面板：已启用鉴权但 token 为空，所有 /api/* 将拒绝访问")
+	default:
+		logx.Printf("Web 面板：已启用令牌鉴权")
 	}
 
 	// ---------------- 渲染器 ----------------

@@ -192,9 +192,17 @@ func (s *Server) Run(addr string) error {
 //     理论上可被计时攻击逐位试探；先哈希还能顺带抹平长度差异。
 //   - 连续失败 8 次锁该 IP 5 分钟，防止局域网里有人挂着字典慢慢试。
 func (s *Server) authorized(c *gin.Context) bool {
-	want := s.config.Get().Web.Token
+	cfg := s.config.Get().Web
+	if !cfg.Auth {
+		// 2026-12-05 洋哥定的默认：装好即用，不要求用户在后台配置令牌。
+		// web.auth=false（默认）时忽略 token —— 旧版本自动塞进配置里的
+		// 残留令牌也一并失效，升级后不会再把老用户挡在弹窗外。
+		return true
+	}
+	want := cfg.Token
 	if want == "" {
-		// 没有令牌就 fail-closed：宁可面板不可用，也不留一个开放的控制端口
+		// 开了鉴权却没设令牌：配置错误。这里 fail-closed，避免
+		// "以为开了保护、其实谁都能进"——比面板暂时不可用更危险。
 		return false
 	}
 	ip := c.ClientIP()
@@ -280,7 +288,15 @@ func (g *authGuard) reset(ip string) {
 // tokenBootstrap 注入到 index.html 的 fetch 拦截器：
 // 所有请求自动带上 localStorage 里的令牌；收到 401 时弹出输入框
 // （令牌见设备屏幕「系统」页），输入成功即重试。
-const tokenBootstrap = `<script>
+//
+// 只在服务端真的配置了 web.token 时才注入 —— 免登录模式下不拦截任何请求，
+// 前端自然也不会弹「首次使用」的框。这是 2026-12-05 洋哥要的默认流程：
+// 装好、打开、看信息，不需要先去找令牌。
+func tokenBootstrap(required bool) string {
+	if !required {
+		return ""
+	}
+	return `<script>
 (function(){
   var KEY='r1tb_token';
   var orig=window.fetch.bind(window);
@@ -290,7 +306,7 @@ const tokenBootstrap = `<script>
     h.set('X-Token',localStorage.getItem(KEY)||'');
     return orig(input,Object.assign({},init,{headers:h})).then(function(r){
       if(r.status!==401) return r;
-      var t=prompt('首次使用：请输入面板令牌。\n在 NAS 上执行 sudo grep token /etc/r1-toolbox/config.yaml 可查看。');
+      var t=prompt('面板已启用令牌保护，请输入令牌。\n在 NAS 上执行 sudo grep token /etc/r1-toolbox/config.yaml 可查看。');
       if(!t) return r;
       localStorage.setItem(KEY,t.trim());
       return window.fetch(input,init);
@@ -298,21 +314,31 @@ const tokenBootstrap = `<script>
   };
 })();
 </script>`
+}
 
-func withTokenBootstrap(html string) string {
-	if i := strings.Index(html, "</head>"); i >= 0 {
-		return html[:i] + tokenBootstrap + html[i:]
+func withTokenBootstrap(html string, required bool) string {
+	js := tokenBootstrap(required)
+	if js == "" {
+		return html
 	}
-	return html + tokenBootstrap
+	if i := strings.Index(html, "</head>"); i >= 0 {
+		return html[:i] + js + html[i:]
+	}
+	return html + js
 }
 
 func (s *Server) handleIndex(c *gin.Context) {
 	c.Header("Content-Type", "text/html; charset=utf-8")
+	// 按当前配置决定要不要把令牌引导脚本发给浏览器：
+	// 未启用鉴权的部署（含旧配置残留了 token 但 auth=false 的），
+	// 连这段 JS 都不会出现在页面里。
+	wc := s.config.Get().Web
+	needToken := wc.Auth && wc.Token != ""
 	htmlContent, _ := distFS.ReadFile("dist/index.html")
 	if len(htmlContent) > 0 {
-		c.Data(200, "text/html; charset=utf-8", []byte(withTokenBootstrap(string(htmlContent))))
+		c.Data(200, "text/html; charset=utf-8", []byte(withTokenBootstrap(string(htmlContent), needToken)))
 	} else {
-		c.String(200, withTokenBootstrap(htmlTemplate))
+		c.String(200, withTokenBootstrap(htmlTemplate, needToken))
 	}
 }
 

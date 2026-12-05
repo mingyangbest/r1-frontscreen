@@ -77,9 +77,16 @@ type FanCurve struct {
 type WebConfig struct {
 	Enabled bool `yaml:"enabled"`
 	Port    int  `yaml:"port"`
-	// Token 面板访问令牌。为空时 main 启动会自动生成并回写到这里；
-	// 所有 /api/* 接口要求请求携带 X-Token 头。
-	// 令牌只在启动日志打印一次并显示在屏幕「系统」页 —— 物理接触设备即授权。
+	// Auth 是否启用面板令牌鉴权。默认 false = 免登录。
+	//
+	// 2026-12-05 洋哥定的默认流程：装好打开后台就能看，不要求用户去配置
+	// 或输入令牌。旧版本会往配置里自动塞一个 token，那些残留值在
+	// Auth=false 时一律忽略 —— 不需要用户手动清空。
+	// 需要保护面板时把这里改成 true，并确保 Token 非空。
+	Auth bool `yaml:"auth"`
+
+	// Token 面板访问令牌。仅在 Auth=true 时生效。
+	// 令牌同时显示在屏幕「系统」页底部 —— 物理接触设备即授权。
 	Token string `yaml:"token"`
 }
 

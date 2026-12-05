@@ -887,14 +887,14 @@ func (p *SysPage) Draw(c *Canvas, d *DrawCtx) {
 			// 中文段标了 Latin 就渲染成方块（2026-11-02 洋哥实测乱码）。
 			DrawPartsTopR(c, fs, DPadX+DCardW-DPad, syCtrlY+150, FzMeta,
 				[]TPart{{S: "10 秒后隐藏", Col: colTab}})
+		} else if d.WebToken == "" {
+			// 未配置令牌 = 面板免登录，不给一个「点按显示」却什么都没有的入口
+			DrawPartsTop(c, fs, DPadX+DPad, syCtrlY+148, FzMeta,
+				[]TPart{{S: "面板免登录", Col: colDim}})
 		} else {
 			DrawPartsTop(c, fs, DPadX+DPad, syCtrlY+148, FzMeta,
 				[]TPart{{S: "面板令牌", Col: colSub}})
-			lit := 0
-			if d.WebToken != "" {
-				lit = 6
-			}
-			DTokBars(c, DPadX+108, syCtrlY+162, lit, colMint)
+			DTokBars(c, DPadX+108, syCtrlY+162, 6, colMint)
 			DrawPartsTopR(c, fs, DPadX+DCardW-DPad, syCtrlY+150, FzMeta,
 				[]TPart{{S: "点按显示", Col: colTab}})
 		}

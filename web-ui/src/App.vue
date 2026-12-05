@@ -563,7 +563,7 @@
       </div>
 
       <div class="foot">
-        面板令牌决定这台设备的控制权 · 令牌在 <code>/etc/r1-toolbox/config.yaml</code> 的 <code>web.token</code>
+        默认免登录（<code>web.token</code> 留空）· 需要保护面板就在 <code>/etc/r1-toolbox/config.yaml</code> 填一个令牌
       </div>
     </div>
 
