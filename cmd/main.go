@@ -319,13 +319,23 @@ func main() {
 		snap := mon.Snapshot()
 		cpuRPM, hddRPM := fanCtrl.GetFanSpeeds()
 		smartBad, smartDetail := monitor.SMARTBad(mon.Disk.BaseDevices())
+
+		// snap.Docker 可能为 nil（读不到 Docker socket），直接解引用会
+		// panic —— 整个进程每 10 秒被干一次，表现为屏幕反复重启、告警横幅
+		// 反复重来（2026-12-06 实机抓到 goroutine 70 SIGSEGV）。
+		// 用 -1 表示「未知」：既不触发容器告警，也不把已触发的误判成恢复。
+		dockerAbnormal := -1
+		if snap.Docker != nil {
+			dockerAbnormal = snap.Docker.ContainersAbnormal
+		}
+
 		return alerts.Inputs{
 			Now:            time.Now(),
 			CPUTemp:        snap.CPUTemp,
 			MaxDiskTemp:    mon.Disk.MaxDiskTemp(),
 			SMARTBad:       smartBad,
 			SMARTDetail:    smartDetail,
-			DockerAbnormal: snap.Docker.ContainersAbnormal,
+			DockerAbnormal: dockerAbnormal,
 			FanRPM:         [2]int{cpuRPM, hddRPM},
 			FanSensorStale: fanCtrl.StaleSensorNames(),
 			NetOK:          netProbe.reachable(),

@@ -67,6 +67,24 @@ func TestRecoverReportsLiveReading(t *testing.T) {
 	t.Fatal("没有找到恢复记录")
 }
 
+// Docker socket 读不到（-1）时：既不触发，也不能把已触发的算恢复。
+// 2026-12-06 的崩溃就是调用方直接解引用 nil 的 Snapshot.Docker。
+func TestDockerUnknownKeepsAlertActive(t *testing.T) {
+	cfg := Config{Enabled: true, TempWarn: 70, TempCrit: 80, Debounce: 1}
+	eng, _ := newTestEngine(t, &cfg)
+	now := time.Now()
+
+	eng.Evaluate(Inputs{Now: now, CPUTemp: 50, NetOK: true, DockerAbnormal: 2})
+	if got := len(eng.Snapshot()); got != 1 {
+		t.Fatalf("先决条件：容器异常应触发，got %d", got)
+	}
+
+	eng.Evaluate(Inputs{Now: now.Add(time.Second), CPUTemp: 50, NetOK: true, DockerAbnormal: -1})
+	if got := len(eng.Snapshot()); got != 1 {
+		t.Fatalf("Docker 未知时不应把容器告警算恢复，got %d", got)
+	}
+}
+
 // 温度读不到时不恢复：数据源失联不是「降温了」。
 func TestUnknownTempKeepsAlertActive(t *testing.T) {
 	cfg := Config{Enabled: true, TempWarn: 70, TempCrit: 80, Debounce: 1}

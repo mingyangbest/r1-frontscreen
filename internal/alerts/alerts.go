@@ -100,7 +100,9 @@ type Inputs struct {
 	SMARTBad    []string // 异常盘列表（BaseDevice）
 	SMARTDetail string
 
-	DockerAbnormal int // 复用 Docker 卡判据（0/143 正常）
+	// DockerAbnormal 复用 Docker 卡判据（0/143 正常）。
+	// -1 = 读不到 Docker socket（未知）：不触发，也不把已触发的算恢复。
+	DockerAbnormal int
 
 	FanRPM   [2]int // [CPU, 机箱]，按 PWM 映射的那两路
 	FanWasOn [2]bool
@@ -312,6 +314,10 @@ func (e *Engine) Evaluate(in Inputs) {
 	unknown := map[string]bool{}
 	if !seen["temp"] && in.CPUTemp <= 0 {
 		unknown["temp"] = true
+	}
+	// Docker socket 读不到（-1）同样不是「容器恢复正常」。
+	if !seen["docker"] && in.DockerAbnormal < 0 {
+		unknown["docker"] = true
 	}
 
 	var changed bool
