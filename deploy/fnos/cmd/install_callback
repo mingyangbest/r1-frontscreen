@@ -64,6 +64,10 @@ if [ -n "$hwmon" ]; then
   sed -i "s|^\([[:space:]]*hwmon_path:\).*|\1 $hwmon|" "$ETC/config.yaml"
 fi
 
+# 属主必须给应用用户：只 chmod 600 而不 chown，文件是 root:root 600，
+# 应用以 r1-frontscreen 读不到 → 回落默认配置（token 为空、亮度/风扇设置
+# 全丢），Web 面板在旧启动条件下还会直接不启动。2026-12-05 实测踩到。
+chown r1-frontscreen "$ETC/config.yaml" 2>/dev/null || true
 chmod 600 "$ETC/config.yaml"
 
 # 4) 把配置里的实际端口写进桌面入口

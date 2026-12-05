@@ -364,7 +364,11 @@ func main() {
 	}
 
 	// ---------------- Web 面板 ----------------
-	if cfg.Web.Enabled && cfg.Web.Token != "" {
+	//
+	// 免登录模式（web.auth=false）不需要令牌，不能再用 "Token != """ 当启动条件
+	// —— 否则配置里没有令牌时面板直接不启动，浏览器只能看到"无法连接服务器"。
+	// 只有显式开启鉴权时才要求令牌非空（空令牌在 auth=true 下本来就是配置错误）。
+	if cfg.Web.Enabled && (!cfg.Web.Auth || cfg.Web.Token != "") {
 		webServer := web.NewServer(mon, fanCtrl, rgbCtrl, brightness, store, screenCtl)
 		// 实时预览：面板要看屏上现在显示什么 —— 同一份快照离屏重绘
 		webServer.Preview = func(page string) ([]byte, error) {
