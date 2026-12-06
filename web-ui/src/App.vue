@@ -133,41 +133,59 @@
               <span class="sq" style="background:#dc2626"></span>
               <h2>告警</h2>
               <span class="en">ALERTS</span>
-              <span class="hd-right">{{ alerts.active.length ? alerts.active.length + ' 项异常' : '一切正常' }}</span>
+              <span class="hd-right">{{ !alerts.enabled ? '已关闭' : (alerts.active.length ? alerts.active.length + ' 项异常' : '一切正常') }}</span>
             </div>
             <div class="bd">
-              <div v-if="alerts.active.length" class="alist">
-                <div class="arow" v-for="a in alerts.active" :key="a.key">
-                  <span class="asev" :class="a.sev">{{ a.sev === 'crit' ? '故障' : '预警' }}</span>
-                  <span class="atxt">{{ a.text }}</span>
-                </div>
-              </div>
-              <div v-else class="empty">当前没有活跃告警 —— 屏幕顶部也不会有横幅。</div>
-
-              <div class="row top mt">
-                <div class="field">
-                  <label>温度预警 / 故障（°C）</label>
-                  <div class="inline">
-                    <input class="num xs" type="number" v-model.number="alertForm.temp_warn" />
-                    <span class="unit">/</span>
-                    <input class="num xs" type="number" v-model.number="alertForm.temp_crit" />
-                    <button class="btn ghost sm" @click="saveAlerts()">应用</button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="row top mt">
+              <div class="row top">
                 <div class="field grow">
-                  <label>Bark 推送 {{ alerts.bark_set ? '（已设置，留空保存则不修改）' : '（未设置）' }}</label>
+                  <label>告警功能</label>
                   <div class="inline">
-                    <input class="txt" type="password" v-model="alertForm.bark_url"
-                           placeholder="https://api.day.app/你的key" autocomplete="off" />
-                    <button class="btn ghost sm" @click="saveBark()">保存</button>
-                    <button class="btn primary sm" @click="testBark()">发送测试</button>
+                    <button class="btn sm" :class="alerts.enabled ? 'primary' : 'ghost'" @click="toggleAlerts">
+                      {{ alerts.enabled ? '已开启 · 点击关闭' : '已关闭 · 点击开启' }}
+                    </button>
+                    <span class="unit" v-if="alerts.enabled">屏幕横幅 + Bark 推送</span>
                   </div>
-                  <div class="hint">仅支持 https；key 只写入设备配置文件，接口不回显。</div>
+                  <div class="hint" v-if="!alerts.enabled">
+                    关闭后不再触发、不显示横幅、不推送 Bark；阈值与 Bark 地址已清空。
+                  </div>
                 </div>
               </div>
+
+              <template v-if="alerts.enabled">
+                <div v-if="alerts.active.length" class="alist">
+                  <div class="arow" v-for="a in alerts.active" :key="a.key">
+                    <span class="asev" :class="a.sev">{{ a.sev === 'crit' ? '故障' : '预警' }}</span>
+                    <span class="atxt">{{ a.text }}</span>
+                  </div>
+                </div>
+                <div v-else class="empty">当前没有活跃告警 —— 屏幕顶部也不会有横幅。</div>
+
+                <div class="row top mt">
+                  <div class="field">
+                    <label>温度预警 / 故障（°C）</label>
+                    <div class="inline">
+                      <input class="num xs" type="number" v-model.number="alertForm.temp_warn" />
+                      <span class="unit">/</span>
+                      <input class="num xs" type="number" v-model.number="alertForm.temp_crit" />
+                      <button class="btn ghost sm" @click="saveAlerts()">应用</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="row top mt">
+                  <div class="field grow">
+                    <label>Bark 推送 {{ alerts.bark_set ? '（已设置，留空保存则不修改）' : '（未设置）' }}</label>
+                    <div class="inline">
+                      <input class="txt" type="password" v-model="alertForm.bark_url"
+                             placeholder="https://api.day.app/你的key" autocomplete="off" />
+                      <button class="btn ghost sm" @click="saveBark()">保存</button>
+                      <button class="btn primary sm" @click="testBark()">发送测试</button>
+                    </div>
+                    <div class="hint">仅支持 https；key 只写入设备配置文件，接口不回显。</div>
+                  </div>
+                </div>
+              </template>
+              <div v-else class="empty">告警已关闭，不会产生任何提示。下面是只读的历史记录。</div>
 
               <div v-if="alerts.events.length" class="mt">
                 <label class="lab">最近记录
@@ -383,11 +401,19 @@
                 <div class="field">
                   <label>自动关屏</label>
                   <div class="inline">
-                    <input class="num" type="number" min="0" max="3600" v-model.number="timeout" />
-                    <span class="unit">{{ timeout ? '秒' : '常亮' }}</span>
+                    <select class="sel" v-model="timeoutMode">
+                      <option value="never">永不关闭</option>
+                      <option value="min">指定分钟后关闭</option>
+                    </select>
+                    <template v-if="timeoutMode === 'min'">
+                      <input class="num" type="number" min="1" max="120" v-model.number="timeoutMin" />
+                      <span class="unit">分钟</span>
+                      <button class="btn ghost sm" v-for="m in [5, 15, 30, 60]" :key="m"
+                              @click="timeoutMin = m">{{ m }}</button>
+                    </template>
                     <button class="btn ghost sm" @click="saveTimeout">应用</button>
                   </div>
-                  <div class="hint">0 = 常亮，不自动息屏</div>
+                  <div class="hint">{{ timeout ? `无触摸 ${timeoutMin} 分钟后息屏` : '常亮，不自动息屏' }}</div>
                 </div>
                 <div class="field">
                   <label>夜间亮度</label>
@@ -595,6 +621,21 @@ const brightMax = ref(96000)
 const brightnessPct = computed(() => Math.round((brightness.value / (brightMax.value || 96000)) * 100))
 const nightPct = computed(() => Math.round((nightBrightness.value / (brightMax.value || 96000)) * 100))
 const timeout = ref(300)
+// 分钟粒度：0 = 永不关闭；其余按分钟展示与编辑，保存时换回秒（配置仍是 screen.timeout）
+const timeoutMode = computed({
+  get: () => (timeout.value > 0 ? 'min' : 'never'),
+  set: (v) => {
+    if (v === 'never') timeout.value = 0
+    else if (!timeout.value) timeout.value = 900
+  },
+})
+const timeoutMin = computed({
+  get: () => Math.max(1, Math.round(timeout.value / 60)),
+  set: (v) => {
+    const n = Math.min(120, Math.max(1, Math.round(+v || 1)))
+    timeout.value = n * 60
+  },
+})
 const nightBrightness = ref(0)
 const offArmed = ref(false)
 let offTimer = null
@@ -644,10 +685,11 @@ const eventText = (e) => {
   }
   return e.text
 }
-const alerts = reactive({ active: [], events: [], bark_set: false, debounce: 3, silence_min: 30 })
+const alerts = reactive({ enabled: true, active: [], events: [], bark_set: false, debounce: 3, silence_min: 30 })
 const eventsOpen = ref(false) // 记录默认只显示最近 5 条（测试与真实告警会攒很多条）
 const alertForm = reactive({ temp_warn: 70, temp_crit: 80, bark_url: '' })
 const loadAlerts = () => api('/api/alerts').then((d) => {
+  alerts.enabled = d.enabled !== false
   alerts.active = d.active || []
   alerts.events = d.events || []
   alerts.bark_set = !!d.bark_set
@@ -656,6 +698,19 @@ const loadAlerts = () => api('/api/alerts').then((d) => {
   alertForm.temp_warn = d.temp_warn
   alertForm.temp_crit = d.temp_crit
 }).catch(() => {})
+// 总开关。关闭时服务端会一并清空 Bark 地址与阈值，所以先让用户确认。
+const toggleAlerts = () => {
+  const next = !alerts.enabled
+  if (!next && !confirm('关闭告警后不再触发任何提示，并清空阈值与 Bark 地址。确定关闭？')) {
+    return
+  }
+  return api('/api/alerts/config', { enabled: next })
+    .then(() => {
+      tip(next ? '告警已开启' : '告警已关闭')
+      return loadAlerts()
+    })
+    .catch(() => tip('操作失败'))
+}
 const saveAlerts = (barkURL) => {
   const payload = {
     temp_warn: +alertForm.temp_warn, temp_crit: +alertForm.temp_crit,
@@ -1210,7 +1265,7 @@ code {
   border-radius: 50%; background: var(--card); cursor: pointer;
 }
 
-.num, .txt {
+.num, .txt, .sel {
   font: inherit; font-size: 13px; padding: 7px 11px;
   border: 1px solid var(--line); border-radius: 8px;
   background: var(--card); color: var(--ink); outline: none;
@@ -1220,7 +1275,8 @@ code {
 .num.sm { width: 74px; }
 .num.xs { width: 62px; }
 .txt { width: 200px; }
-.num:focus, .txt:focus {
+.sel { width: 138px; }
+.num:focus, .txt:focus, .sel:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
 }

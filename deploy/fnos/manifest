@@ -1,5 +1,5 @@
 appname               = r1-frontscreen
-version               = 1.0.6
+version               = 1.0.7
 display_name          = R1 前置屏
 desc                  = 海康 R1/R1X 前置触摸屏管理：三页信息面板、Web 控制、CPU 与硬盘风扇自动调速、背光与夜间调暗、异常告警与 Bark 推送。仅适用于带 376x960 DSI 前置屏的 HIKSEMI R1/R1X。
 platform              = x86
@@ -18,4 +18,4 @@ ctl_stop              = true
 desktop_uidir         = ui
 desktop_applaunchname = r1-frontscreen.Application
 
-changelog             = 1.0.6：修复 Docker 读不到时告警采集空指针崩溃（进程每 10 秒重启、横幅反复重来）；容器状态未知时不再误判恢复。
+changelog             = 1.0.7：面板新增告警总开关（关闭即清空 Bark 与阈值、禁止测试推送）；自动关屏改为分钟粒度，支持「永不关闭」与 5/15/30/60 分钟快捷档。

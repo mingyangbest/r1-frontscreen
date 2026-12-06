@@ -289,3 +289,75 @@ func TestScreenOffThroughControl(t *testing.T) {
 		t.Fatal("Web 关屏后状态机仍是「开」—— 状态分裂复现")
 	}
 }
+
+// TestAlertsDisableClearsConfig 关闭告警必须一并清空 Bark 与阈值：
+// 「说好关了」之后磁盘上不该还留着推送地址和旧阈值。
+func TestAlertsDisableClearsConfig(t *testing.T) {
+	s, store := newTestServer(t, "")
+	if err := store.Update(func(c *config.Config) {
+		c.Alerts.Enabled = true
+		c.Alerts.BarkURL = "https://api.day.app/KEY"
+		c.Alerts.TempWarn, c.Alerts.TempCrit = 90, 100
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest("POST", "/api/alerts/config", strings.NewReader(`{"enabled":false}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	s.router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("关闭请求应 200，got %d", w.Code)
+	}
+
+	got := store.Get().Alerts
+	if got.Enabled {
+		t.Fatal("应已关闭")
+	}
+	if got.BarkURL != "" {
+		t.Fatalf("Bark 地址应被清空，got %q", got.BarkURL)
+	}
+	if got.TempWarn != 70 || got.TempCrit != 80 {
+		t.Fatalf("阈值应回默认 70/80，got %d/%d", got.TempWarn, got.TempCrit)
+	}
+}
+
+// TestAlertsTestRejectedWhenDisabled 关闭后不允许再手动发测试推送。
+func TestAlertsTestRejectedWhenDisabled(t *testing.T) {
+	s, store := newTestServer(t, "")
+	if err := store.Update(func(c *config.Config) { c.Alerts.Enabled = false }); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest("POST", "/api/alerts/test", nil)
+	w := httptest.NewRecorder()
+	s.router.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("告警关闭时测试推送应 400，got %d", w.Code)
+	}
+}
+
+// TestScreenTimeoutValidation 自动关屏只接受 0（永不）或 60–7200 秒。
+func TestScreenTimeoutValidation(t *testing.T) {
+	s, _ := newTestServer(t, "")
+
+	post := func(v int) int {
+		body := fmt.Sprintf(`{"timeout":%d}`, v)
+		req := httptest.NewRequest("POST", "/api/screen/timeout", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		s.router.ServeHTTP(w, req)
+		return w.Code
+	}
+
+	for _, bad := range []int{-1, 30, 8000} {
+		if code := post(bad); code != http.StatusBadRequest {
+			t.Fatalf("timeout=%d 应 400，got %d", bad, code)
+		}
+	}
+	for _, ok := range []int{0, 60, 1800, 7200} {
+		if code := post(ok); code != http.StatusOK {
+			t.Fatalf("timeout=%d 应 200，got %d", ok, code)
+		}
+	}
+}

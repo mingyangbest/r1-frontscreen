@@ -567,6 +567,7 @@ func (s *Server) handleAlertsGet(c *gin.Context) {
 // nil=不改、""=清除、非空=设置（Normalize 里强校验 https）。
 func (s *Server) handleAlertsConfig(c *gin.Context) {
 	var req struct {
+		Enabled    *bool   `json:"enabled"`
 		TempWarn   int     `json:"temp_warn"`
 		TempCrit   int     `json:"temp_crit"`
 		Debounce   int     `json:"debounce"`
@@ -579,6 +580,18 @@ func (s *Server) handleAlertsConfig(c *gin.Context) {
 	}
 	err := s.config.Update(func(cfg *config.Config) {
 		a := &cfg.Alerts
+		if req.Enabled != nil {
+			a.Enabled = *req.Enabled
+		}
+		// 关闭 = 不保留任何告警配置：清空 Bark 地址，阈值/防抖回默认值。
+		// 避免「说好关了，敏感地址和旧阈值还留在磁盘上」。
+		if !a.Enabled {
+			a.BarkURL = ""
+			a.TempWarn, a.TempCrit = 0, 0
+			a.Debounce, a.SilenceMin = 0, 0
+			a.Normalize() // 0 会被回填成默认 70/80/3/30，Bark 保持空
+			return
+		}
 		a.TempWarn, a.TempCrit = req.TempWarn, req.TempCrit
 		a.Debounce, a.SilenceMin = req.Debounce, req.SilenceMin
 		if req.BarkURL != nil {
@@ -600,6 +613,11 @@ func (s *Server) handleAlertsConfig(c *gin.Context) {
 // handleAlertsTest 发一条实测通知。洋哥的验收标准：面板写入后，
 // 手机必须真的收到一条 —— 能不能收到以 Bark 的 HTTP 200 为准。
 func (s *Server) handleAlertsTest(c *gin.Context) {
+	// 总开关关掉后不允许再手动发测试推送 —— 否则「已关闭」还能收到通知。
+	if !s.config.Get().Alerts.Enabled {
+		c.JSON(400, gin.H{"error": "告警已关闭"})
+		return
+	}
 	if s.Bark == nil {
 		c.JSON(501, gin.H{"error": "Bark 未配置"})
 		return
@@ -664,8 +682,10 @@ func (s *Server) handleScreenTimeout(c *gin.Context) {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
-	if req.Timeout < 0 {
-		c.JSON(400, gin.H{"error": "timeout must be >= 0"})
+	// 0 = 永不关闭；其余按分钟粒度硬约束（1–120 分钟），
+	// 避免面板填出 3 秒这种"刚亮就灭"的值。
+	if req.Timeout != 0 && (req.Timeout < 60 || req.Timeout > 7200) {
+		c.JSON(400, gin.H{"error": "自动关屏必须是 0（永不关闭）或 60–7200 秒（1–120 分钟）"})
 		return
 	}
 	if err := s.config.Update(func(cfg *config.Config) { cfg.Screen.Timeout = req.Timeout }); err != nil {
