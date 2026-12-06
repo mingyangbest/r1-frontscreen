@@ -14,7 +14,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 VERSION=$(awk -F'=' '/^version/{gsub(/[[:space:]]/,"",$2); print $2}' manifest)
-COMMIT=$(git -C ../.. rev-parse --short HEAD 2>/dev/null || echo unknown)
+# 允许外部注入（CI/rsync 到无 .git 的构建目录时用 COMMIT=xxx ./release.sh）
+COMMIT="${COMMIT:-$(git -C ../.. rev-parse --short HEAD 2>/dev/null || echo unknown)}"
 
 echo "==> 版本 $VERSION · 提交 $COMMIT"
 
