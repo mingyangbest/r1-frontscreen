@@ -7,6 +7,7 @@ package web
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -359,5 +360,39 @@ func TestScreenTimeoutValidation(t *testing.T) {
 		if code := post(ok); code != http.StatusOK {
 			t.Fatalf("timeout=%d 应 200，got %d", ok, code)
 		}
+	}
+}
+
+// TestScreenTimeoutReadBack 设为「永不关闭」后，读配置必须还是 0。
+// 2026-12-08 的现场问题：面板选了永不关闭、刷新又跳回 5 分钟；
+// 根因是前端只在点「应用」时才保存，且状态接口不返回该字段。
+func TestScreenTimeoutReadBack(t *testing.T) {
+	s, _ := newTestServer(t, "")
+
+	req := httptest.NewRequest("POST", "/api/screen/timeout", strings.NewReader(`{"timeout":0}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	s.router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("设置 0 应 200，got %d", w.Code)
+	}
+
+	req2 := httptest.NewRequest("GET", "/api/config", nil)
+	w2 := httptest.NewRecorder()
+	s.router.ServeHTTP(w2, req2)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("读配置应 200，got %d", w2.Code)
+	}
+
+	var body struct {
+		Screen struct {
+			Timeout int `json:"timeout"`
+		} `json:"screen"`
+	}
+	if err := json.Unmarshal(w2.Body.Bytes(), &body); err != nil {
+		t.Fatalf("解析配置响应: %v", err)
+	}
+	if body.Screen.Timeout != 0 {
+		t.Fatalf("读回的 timeout 应为 0（永不关闭），got %d", body.Screen.Timeout)
 	}
 }

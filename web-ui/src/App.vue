@@ -401,19 +401,21 @@
                 <div class="field">
                   <label>自动关屏</label>
                   <div class="inline">
-                    <select class="sel" v-model="timeoutMode">
+                    <select class="sel" v-model="timeoutMode" @change="saveTimeout">
                       <option value="never">永不关闭</option>
                       <option value="min">指定分钟后关闭</option>
                     </select>
                     <template v-if="timeoutMode === 'min'">
-                      <input class="num" type="number" min="1" max="120" v-model.number="timeoutMin" />
+                      <input class="num" type="number" min="1" max="120"
+                             v-model.number="timeoutMin" @change="saveTimeout" />
                       <span class="unit">分钟</span>
                       <button class="btn ghost sm" v-for="m in [5, 15, 30, 60]" :key="m"
-                              @click="timeoutMin = m">{{ m }}</button>
+                              @click="useMinutes(m)">{{ m }}</button>
                     </template>
-                    <button class="btn ghost sm" @click="saveTimeout">应用</button>
                   </div>
-                  <div class="hint">{{ timeout ? `无触摸 ${timeoutMin} 分钟后息屏` : '常亮，不自动息屏' }}</div>
+                  <div class="hint">
+                    {{ timeout ? `无触摸 ${timeoutMin} 分钟后息屏` : '常亮，不自动息屏' }} · 改动立即生效
+                  </div>
                 </div>
                 <div class="field">
                   <label>夜间亮度</label>
@@ -923,7 +925,7 @@ const banner = computed(() => {
   if (screenOff.value) return { tone: 'warn', text: '屏幕已关闭，正在等点亮。数据采样仍在继续。' }
   return {
     tone: '',
-    text: `屏幕正常工作 · 亮度 <b>${brightnessPct.value}%</b> · 自动关屏 <b>${timeout.value ? timeout.value + ' 秒' : '常亮'}</b> · CPU <b>${fmt(status.cpu, 0, '%')}</b>`,
+    text: `屏幕正常工作 · 亮度 <b>${brightnessPct.value}%</b> · 自动关屏 <b>${timeout.value ? Math.round(timeout.value / 60) + ' 分钟' : '常亮'}</b> · CPU <b>${fmt(status.cpu, 0, '%')}</b>`,
   }
 })
 
@@ -991,7 +993,15 @@ const onBrightness = () => {
 const saveTimeout = () =>
   api('/api/screen/timeout', { timeout: timeout.value })
     .then(() => tip('自动关屏已更新'))
-    .catch(() => tip('设置失败'))
+    .catch(() => {
+      // 失败就把界面拉回服务器真实值，避免"看着改了其实没存"
+      tip('设置失败，已恢复原值')
+      return loadConfig()
+    })
+const useMinutes = (m) => {
+  timeoutMin.value = m
+  return saveTimeout()
+}
 
 const toggleScreen = () => {
   if (screenOff.value) {
