@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
 	"r1-toolbox/internal/hardware"
 )
@@ -141,5 +142,43 @@ func TestApplyNightUpdatesNightBucket(t *testing.T) {
 	}
 	if v := read(); v != 9000 {
 		t.Fatalf("夜间 Apply(9000) 应生效，got %d", v)
+	}
+}
+
+// TestWakeResetsIdle 是 2026-12-08 的回归：Web 面板点亮屏幕后，主循环必须
+// 重新开始计时，否则下一帧立刻判「空闲超时」把屏又关掉（日志表现为
+// 【唤醒】与【关屏】落在同一秒，屏幕始终不亮）。
+func TestWakeResetsIdle(t *testing.T) {
+	c, _ := newTestControl(t, 12000, func() bool { return true })
+
+	// 模拟已经空闲一小时
+	c.lastActive = time.Now().Add(-time.Hour)
+	if c.IdleFor(time.Now()) < time.Minute {
+		t.Fatal("先决条件：应处于长时间空闲")
+	}
+
+	c.Off("test")
+	if !c.IsOff() {
+		t.Fatal("先决条件：应已关屏")
+	}
+	c.Wake()
+	if c.IsOff() {
+		t.Fatal("Wake 之后应处于点亮状态")
+	}
+	if idle := c.IdleFor(time.Now()); idle > time.Second {
+		t.Fatalf("Wake 之后应重新计时，got %v", idle)
+	}
+}
+
+// 调亮度同样算一次用户活动，不该在调完立刻被超时关屏。
+func TestApplyResetsIdle(t *testing.T) {
+	c, _ := newTestControl(t, 12000, func() bool { return true })
+	c.lastActive = time.Now().Add(-time.Hour)
+
+	if err := c.Apply(20000); err != nil {
+		t.Fatal(err)
+	}
+	if idle := c.IdleFor(time.Now()); idle > time.Second {
+		t.Fatalf("Apply 之后应重新计时，got %v", idle)
 	}
 }

@@ -13,6 +13,7 @@ package screen
 
 import (
 	"sync"
+	"time"
 
 	"r1-toolbox/internal/hardware"
 	"r1-toolbox/internal/logx"
@@ -28,6 +29,11 @@ type Control struct {
 	off   bool
 	// lastNight 上一次观测到的昼夜状态，用于识别跨界瞬间
 	lastNight bool
+	// lastActive 最后一次用户活动（触摸 / 面板点亮 / 调亮度）。
+	// 自动息屏按它计时，而不是主循环私有的 lastTouchTime —— 否则 Web 点亮
+	// 之后主循环仍认为「已经空闲了 300 秒」，下一帧立刻又把屏关掉
+	// （2026-12-08 实测：唤醒与关屏日志出现在同一秒）。
+	lastActive time.Time
 
 	isNight func() bool
 	notify  func(off bool)       // 状态变化通知（渲染器）
@@ -37,13 +43,14 @@ type Control struct {
 // New 创建控制器。isNight/notify/persist 允许为 nil（测试时）。
 func New(br *hardware.BrightnessController, day, night int, isNight func() bool, notify func(bool), persist func(int, int)) *Control {
 	return &Control{
-		br:        br,
-		day:       day,
-		night:     night,
-		lastNight: isNight != nil && isNight(),
-		isNight:   isNight,
-		notify:    notify,
-		persist:   persist,
+		br:         br,
+		day:        day,
+		night:      night,
+		lastNight:  isNight != nil && isNight(),
+		lastActive: time.Now(),
+		isNight:    isNight,
+		notify:     notify,
+		persist:    persist,
 	}
 }
 
@@ -63,6 +70,23 @@ func (c *Control) Target() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.targetLocked()
+}
+
+// MarkActive 记一次用户活动，重置自动息屏计时。
+func (c *Control) MarkActive() {
+	c.mu.Lock()
+	c.lastActive = time.Now()
+	c.mu.Unlock()
+}
+
+// IdleFor 距离最后一次用户活动过了多久。主循环的自动息屏按它判断。
+func (c *Control) IdleFor(now time.Time) time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lastActive.IsZero() {
+		return 0
+	}
+	return now.Sub(c.lastActive)
 }
 
 // IsOff 屏幕是否处于关闭状态
@@ -111,6 +135,7 @@ func (c *Control) Apply(v int) error {
 	if c.persist != nil {
 		c.persist(c.day, c.night)
 	}
+	c.lastActive = time.Now() // 调亮度也算活动，重新开始息屏计时
 	return nil
 }
 
@@ -147,6 +172,7 @@ func (c *Control) Wake() {
 		return
 	}
 	c.off = false
+	c.lastActive = time.Now() // 点亮即活动起点，否则下一帧又判超时
 	c.notifyOff(false)
 	logx.Printf("【唤醒】屏幕点亮（背光 %d）", v)
 }

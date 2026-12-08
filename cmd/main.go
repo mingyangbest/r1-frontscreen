@@ -421,7 +421,6 @@ func main() {
 	}
 
 	startTime := time.Now()
-	lastTouchTime := time.Now()
 	screenTimeout := time.Duration(cfg.Screen.Timeout) * time.Second
 	if screenTimeout <= 0 {
 		logx.Println("屏幕模式: 常亮（不自动息屏）")
@@ -502,7 +501,7 @@ func main() {
 			if useSDLTouch {
 				switch event.(type) {
 				case *sdl.TouchFingerEvent, *sdl.MouseButtonEvent:
-					lastTouchTime = time.Now()
+					screenCtl.MarkActive()
 					if screenCtl.IsOff() {
 						screenCtl.Wake()
 						woke = true
@@ -536,7 +535,7 @@ func main() {
 		// ---------------- I2C 触摸 ----------------
 		if !useSDLTouch && touchHandler != nil {
 			if g := touchHandler.ReadI2CTouch(); g != ui.GestureNone {
-				lastTouchTime = time.Now()
+				screenCtl.MarkActive()
 				if !screenCtl.IsOff() {
 					renderer.HoldBanner(bannerHold)
 				}
@@ -551,7 +550,7 @@ func main() {
 				}
 			}
 			if tap := touchHandler.ReadTap(); tap != nil {
-				lastTouchTime = time.Now()
+				screenCtl.MarkActive()
 				if !screenCtl.IsOff() {
 					renderer.HoldBanner(bannerHold)
 				}
@@ -600,7 +599,10 @@ func main() {
 		}
 
 		// ---------------- 自动息屏（timeout 为 0 时常亮）----------------
-		if screenTimeout > 0 && !screenCtl.IsOff() && time.Since(lastTouchTime) > screenTimeout {
+		// 活动时间统一由 screenCtl 记录：触摸、Web 点亮、调亮度都会刷新。
+		// 旧实现只看主循环的 lastTouchTime，Web 点亮之后仍判为「已空闲」，
+		// 下一帧立刻关屏（唤醒与关屏落在同一秒）。
+		if screenTimeout > 0 && !screenCtl.IsOff() && screenCtl.IdleFor(frameStart) > screenTimeout {
 			screenCtl.Off("超时自动息屏")
 		}
 
